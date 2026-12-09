@@ -421,6 +421,8 @@ unlock:
 	return err;
 }
 
+static void adv7280m_reset_i2p(struct adv7280m_state *state);
+
 static int adv7280m_s_routing(struct v4l2_subdev *sd, u32 input,
 			     u32 output, u32 config)
 {
@@ -437,8 +439,10 @@ static int adv7280m_s_routing(struct v4l2_subdev *sd, u32 input,
 
 	ret = state->chip_info->select_input(state, input);
 
-	if (ret == 0)
+	if (ret == 0) {
 		state->input = input;
+		adv7280m_reset_i2p(state);
+	}
 out:
 	mutex_unlock(&state->mutex);
 	return ret;
@@ -601,6 +605,7 @@ static int adv7280m_s_ctrl(struct v4l2_ctrl *ctrl)
 				       ADV7280M_DEF_VALUE_Y_DEFAULT);
 			adv7280m_write(state, ADV7280M_REG_ANALOG_CLAMP_CTL,
 				       ADV7280M_ANALOG_CLAMP_DEFAULT);
+			adv7280m_reset_i2p(state);
 			break;
 		case 1:
 			adv7280m_write(state, ADV7280M_REG_DEF_VALUE_Y,
@@ -717,6 +722,18 @@ static int adv7280m_enum_mbus_code(struct v4l2_subdev *sd,
 
 	code->code = adv7280m_mbus_codes[code->index];
 	return 0;
+}
+
+static void adv7280m_reset_i2p(struct adv7280m_state *state)
+{
+	if (!(state->chip_info->flags & ADV7280M_FLAG_I2P) ||
+	    state->field != V4L2_FIELD_NONE)
+		return;
+
+	adv7280m_vpp_write(state, ADV7280M_VPP_REG_I2P_CTRL, 0x00);
+	usleep_range(2000, 5000);
+	adv7280m_vpp_write(state, ADV7280M_VPP_REG_I2P_CTRL,
+			   ADV7280M_VPP_I2P_ENABLE);
 }
 
 static int adv7280m_set_field_mode(struct adv7280m_state *state)
@@ -1031,12 +1048,19 @@ static const struct v4l2_subdev_internal_ops adv7280m_internal_ops = {
 static irqreturn_t adv7280m_irq(int irq, void *devid)
 {
 	struct adv7280m_state *state = devid;
-	u8 isr3;
+	u8 isr1, isr3;
 
 	mutex_lock(&state->mutex);
+	isr1 = adv7280m_read(state, ADV7280M_REG_ISR1);
+	if (isr1 > 0)
+		adv7280m_write(state, ADV7280M_REG_ICR1, isr1);
+
 	isr3 = adv7280m_read(state, ADV7280M_REG_ISR3);
-	/* clear */
-	adv7280m_write(state, ADV7280M_REG_ICR3, isr3);
+	if (isr3 > 0)
+		adv7280m_write(state, ADV7280M_REG_ICR3, isr3);
+
+	if (isr1 & ADV7280M_IRQ1_LOCK)
+		adv7280m_reset_i2p(state);
 
 	if (isr3 & ADV7280M_IRQ3_AD_CHANGE) {
 		static const struct v4l2_event src_ch = {
@@ -1044,6 +1068,7 @@ static irqreturn_t adv7280m_irq(int irq, void *devid)
 			.u.src_change.changes = V4L2_EVENT_SRC_CH_RESOLUTION,
 		};
 
+		adv7280m_reset_i2p(state);
 		v4l2_subdev_notify_event(&state->sd, &src_ch);
 	}
 	mutex_unlock(&state->mutex);
@@ -1242,7 +1267,8 @@ static int init_device(struct adv7280m_state *state)
 		if (ret < 0)
 			goto out_unlock;
 
-		ret = adv7280m_write(state, ADV7280M_REG_IMR1, 0);
+		ret = adv7280m_write(state, ADV7280M_REG_IMR1,
+				       ADV7280M_IRQ1_LOCK);
 		if (ret < 0)
 			goto out_unlock;
 
