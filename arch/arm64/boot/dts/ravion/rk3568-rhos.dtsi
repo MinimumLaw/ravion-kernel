@@ -627,17 +627,14 @@
 /*
  * MIPI CSI interface
  */
-&csi_dphy 	{	status = "okay";	};
-&vicap {
-	phys = <&csi_dphy>;
-	phy-names = "dphy";
-	status = "okay";
-};
-&vicap_mipi {
-	status = "okay";
-	mipi_csi_receiver: endpoint {
+&csi_dphy	{	status = "okay";	};
+&csi		{	status = "okay";	};
+&csi_in {
+	csi_input: endpoint {
 	};
 };
+&vicap		{	status = "okay";	};
+&vicap_mipi	{	status = "okay";	};
 &vicap_mmu	{	status = "okay";	};
 
 &pmu_io_domains {

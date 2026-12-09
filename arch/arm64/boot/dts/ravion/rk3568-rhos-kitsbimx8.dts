@@ -1,3 +1,4 @@
+#include <dt-bindings/media/video-interfaces.h>
 // SPDX-License-Identifier: (GPL-2.0 OR MIT)
 /*
  * Copyright (C) 2022 Radioavionica Corp., Alex A. Mihaylov <minimumlaw@rambler.ru>
@@ -494,7 +495,7 @@
 
 		port {
 			csi_sensor_out: endpoint {
-				remote-endpoint = <&mipi_csi_receiver>;
+				remote-endpoint = <&csi_input>;
 				clock-lanes = <0>;
 				data-lanes = <1>;
 			};
@@ -547,14 +548,15 @@
 	status = "okay";
 };
 
-&mipi_csi_receiver {
+&csi_input {
+	bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
 	remote-endpoint = <&csi_sensor_out>;
 	clock-lanes = <0>;
-#if defined	(RAVION_ADV7280_CAMERA)
-	data-lanes = <1>;			/* adv7280m use single mipi line */
-#else
-	data-lanes = <1 2>;
-#endif
+	#if defined(RAVION_ADV7280_CAMERA)
+		data-lanes = <1>;
+	#else
+		data-lanes = <1 2>;
+	#endif
 };
 
 &dsi1_out {

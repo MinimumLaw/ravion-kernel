@@ -4,7 +4,7 @@
  * Copyright (c) 2009 Intel Corporation
  * Copyright (C) 2013 Cogent Embedded, Inc.
  * Copyright (C) 2013 Renesas Solutions Corp.
- * Copyright (C) 2022 Radioavionica Corp.
+ * Copyright (C) 2026 Radioavionica Corp.
  */
 #include <linux/module.h>
 #include <linux/init.h>
@@ -91,7 +91,12 @@
 #define ADV7280M_ID_7280 0x18
 
 #define ADV7280M_REG_STATUS3		0x0013
+#define ADV7280M_REG_DEF_VALUE_Y	0x000c
+#define ADV7280M_DEF_VALUE_Y_DEFAULT	0x36
+#define ADV7280M_DEF_VALUE_Y_FREERUN	0x37
 #define ADV7280M_REG_ANALOG_CLAMP_CTL	0x0014
+#define ADV7280M_ANALOG_CLAMP_DEFAULT	0x10
+#define ADV7280M_ANALOG_CLAMP_CBARS	0x11
 #define ADV7280M_REG_SHAP_FILTER_CTL_1	0x0017
 #define ADV7280M_REG_CTRL_2		0x001d
 #define ADV7280M_REG_VSYNC_FIELD_CTL_1	0x0031
@@ -143,8 +148,33 @@
 #define ADV7280M_REG_AGC_ADJ1	0x80b6
 #define ADV7280M_REG_AGC_ADJ2	0x80c0
 
-#define ADV7280M_CSI_REG_PWRDN	0x00
-#define ADV7280M_CSI_PWRDN	0x80
+/* CSI register map (UG-637) */
+#define ADV7280M_CSI_REG_PWRDN		0x00
+#define ADV7280M_CSI_PWRDN		0x80
+#define ADV7280M_CSI_REG_DPHY_TIMING_01	0x01
+#define ADV7280M_CSI_REG_DPHY_TIMING_02	0x02
+#define ADV7280M_CSI_REG_DPHY_TIMING_03	0x03
+#define ADV7280M_CSI_REG_DPHY_TIMING_04	0x04
+#define ADV7280M_CSI_REG_DPHY_TIMING_05	0x05
+#define ADV7280M_CSI_REG_DPHY_TIMING_06	0x06
+#define ADV7280M_CSI_REG_DPHY_TIMING_07	0x07
+#define ADV7280M_CSI_REG_DPHY_TIMING_08	0x08
+#define ADV7280M_CSI_REG_MIPI_PLL_EN	0x1d
+#define ADV7280M_CSI_MIPI_PLL_I2P	0x80
+#define ADV7280M_CSI_REG_ADI_CTRL4	0x2c
+#define ADV7280M_CSI_REG_ADI_CTRL1	0xd2
+#define ADV7280M_CSI_REG_ADI_CTRL2	0xd8
+#define ADV7280M_CSI_REG_DPHY_PWR	0xde
+#define ADV7280M_CSI_DPHY_PWR_UP	0x02
+#define ADV7280M_CSI_REG_ADI_CTRL3	0xe0
+
+/* VPP register map (UG-637) */
+#define ADV7280M_VPP_REG_I2P_CTRL	0x55
+#define ADV7280M_VPP_I2P_ENABLE		0x80
+#define ADV7280M_VPP_REG_ADV_TIMING	0x5b
+#define ADV7280M_VPP_ADV_TIMING_INTERLACED 0x80
+#define ADV7280M_VPP_REG_ADI_CTRL	0xa3
+#define ADV7280M_VPP_ADI_CTRL_INTERLACED 0x70
 
 #define ADV7280M_INPUT_CVBS_AIN1 0x00
 #define ADV7280M_INPUT_CVBS_AIN2 0x01
@@ -200,8 +230,19 @@ struct adv7280m_chip_info {
 	int (*init)(struct adv7280m_state *state);
 };
 
+static const s64 adv7280m_link_freqs[] = {
+	216000000ULL,
+	108000000ULL,
+};
+
+static const u32 adv7280m_mbus_codes[] = {
+	MEDIA_BUS_FMT_UYVY8_1X16,
+	MEDIA_BUS_FMT_UYVY8_2X8,
+};
+
 struct adv7280m_state {
 	struct v4l2_ctrl_handler ctrl_hdl;
+	struct v4l2_ctrl	*link_freq;
 	struct v4l2_subdev	sd;
 	struct media_pad	pad;
 	struct mutex		mutex; /* mutual excl. when accessing chip */
@@ -219,6 +260,7 @@ struct adv7280m_state {
 	struct i2c_client	*vpp_client;
 	const struct adv7280m_chip_info *chip_info;
 	enum v4l2_field		field;
+	u32			mbus_code;
 };
 #define to_adv7280m_sd(_ctrl) (&container_of(_ctrl->handler,		\
 					    struct adv7280m_state,	\
@@ -552,6 +594,31 @@ static int adv7280m_s_ctrl(struct v4l2_ctrl *ctrl)
 			break;
 		ret = adv7280m_write(state, ADV7280M_REG_SD_SAT_CR, val);
 		break;
+	case V4L2_CID_TEST_PATTERN:
+		switch (ctrl->val) {
+		case 0:
+			adv7280m_write(state, ADV7280M_REG_DEF_VALUE_Y,
+				       ADV7280M_DEF_VALUE_Y_DEFAULT);
+			adv7280m_write(state, ADV7280M_REG_ANALOG_CLAMP_CTL,
+				       ADV7280M_ANALOG_CLAMP_DEFAULT);
+			break;
+		case 1:
+			adv7280m_write(state, ADV7280M_REG_DEF_VALUE_Y,
+				       ADV7280M_DEF_VALUE_Y_FREERUN);
+			adv7280m_write(state, ADV7280M_REG_ANALOG_CLAMP_CTL,
+				       ADV7280M_ANALOG_CLAMP_CBARS);
+			break;
+		case 2:
+			adv7280m_write(state, ADV7280M_REG_DEF_VALUE_Y,
+				       ADV7280M_DEF_VALUE_Y_FREERUN);
+			adv7280m_write(state, ADV7280M_REG_ANALOG_CLAMP_CTL,
+				       ADV7280M_ANALOG_CLAMP_DEFAULT);
+			break;
+		default:
+			ret = -EINVAL;
+			break;
+		}
+		break;
 	case V4L2_CID_ADV_FAST_SWITCH:
 		if (ctrl->val) {
 			/* ADI required write */
@@ -576,6 +643,12 @@ static const struct v4l2_ctrl_ops adv7280m_ctrl_ops = {
 	.s_ctrl = adv7280m_s_ctrl,
 };
 
+static const char * const adv7280m_test_pattern_menu[] = {
+	"Disabled",
+	"Colour Bars",
+	"Single Color",
+};
+
 static const struct v4l2_ctrl_config adv7280m_ctrl_fast_switch = {
 	.ops = &adv7280m_ctrl_ops,
 	.id = V4L2_CID_ADV_FAST_SWITCH,
@@ -588,7 +661,22 @@ static const struct v4l2_ctrl_config adv7280m_ctrl_fast_switch = {
 
 static int adv7280m_init_controls(struct adv7280m_state *state)
 {
-	v4l2_ctrl_handler_init(&state->ctrl_hdl, 4);
+	v4l2_ctrl_handler_init(&state->ctrl_hdl, 6);
+
+	v4l2_ctrl_new_std_menu_items(&state->ctrl_hdl, &adv7280m_ctrl_ops,
+				      V4L2_CID_TEST_PATTERN,
+				      ARRAY_SIZE(adv7280m_test_pattern_menu) - 1,
+				      0, 0, adv7280m_test_pattern_menu);
+
+	if (state->chip_info->flags & ADV7280M_FLAG_MIPI_CSI2) {
+		state->link_freq = v4l2_ctrl_new_int_menu(&state->ctrl_hdl,
+							 &adv7280m_ctrl_ops,
+							 V4L2_CID_LINK_FREQ,
+							 ARRAY_SIZE(adv7280m_link_freqs) - 1,
+							 0, adv7280m_link_freqs);
+		if (state->link_freq)
+			state->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	}
 
 	v4l2_ctrl_new_std(&state->ctrl_hdl, &adv7280m_ctrl_ops,
 			  V4L2_CID_BRIGHTNESS, ADV7280M_BRI_MIN,
@@ -624,11 +712,10 @@ static int adv7280m_enum_mbus_code(struct v4l2_subdev *sd,
 				  struct v4l2_subdev_state *sd_state,
 				  struct v4l2_subdev_mbus_code_enum *code)
 {
-	if (code->index != 0)
+	if (code->index >= ARRAY_SIZE(adv7280m_mbus_codes))
 		return -EINVAL;
 
-	code->code = MEDIA_BUS_FMT_UYVY8_2X8;
-
+	code->code = adv7280m_mbus_codes[code->index];
 	return 0;
 }
 
@@ -637,36 +724,43 @@ static int adv7280m_set_field_mode(struct adv7280m_state *state)
 	if (!(state->chip_info->flags & ADV7280M_FLAG_I2P))
 		return 0;
 
+	if (state->link_freq)
+		__v4l2_ctrl_s_ctrl(state->link_freq,
+				   state->field == V4L2_FIELD_NONE ? 0 : 1);
+
 	if (state->field == V4L2_FIELD_NONE) {
-		adv7280m_vpp_write(state, 0xa3, 0x00);
-		adv7280m_vpp_write(state, 0x5b, 0x00);
-		adv7280m_vpp_write(state, 0x55, 0x80);
+		adv7280m_vpp_write(state, ADV7280M_VPP_REG_ADI_CTRL, 0x00);
+		adv7280m_vpp_write(state, ADV7280M_VPP_REG_ADV_TIMING, 0x00);
+		adv7280m_vpp_write(state, ADV7280M_VPP_REG_I2P_CTRL,
+				   ADV7280M_VPP_I2P_ENABLE);
 		if (state->chip_info->flags & ADV7280M_FLAG_MIPI_CSI2) {
-			adv7280m_csi_write(state, 0x01, 0x20);
-			adv7280m_csi_write(state, 0x02, 0x28);
-			adv7280m_csi_write(state, 0x03, 0x38);
-			adv7280m_csi_write(state, 0x04, 0x30);
-			adv7280m_csi_write(state, 0x05, 0x30);
-			adv7280m_csi_write(state, 0x06, 0x80);
-			adv7280m_csi_write(state, 0x07, 0x70);
-			adv7280m_csi_write(state, 0x08, 0x50);
-			adv7280m_csi_write(state, 0x1D, 0x80);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_01, 0x20);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_02, 0x28);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_03, 0x38);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_04, 0x30);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_05, 0x30);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_06, 0x80);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_07, 0x70);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_08, 0x50);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_MIPI_PLL_EN,
+					   ADV7280M_CSI_MIPI_PLL_I2P);
 		}
 	} else {
-//		dev_err(&state->client->dev,"%s(): interlaced\n", __func__);
-		adv7280m_vpp_write(state, 0xa3, 0x70);
-		adv7280m_vpp_write(state, 0x5b, 0x80);
-		adv7280m_vpp_write(state, 0x55, 0x00);
+		adv7280m_vpp_write(state, ADV7280M_VPP_REG_ADI_CTRL,
+				   ADV7280M_VPP_ADI_CTRL_INTERLACED);
+		adv7280m_vpp_write(state, ADV7280M_VPP_REG_ADV_TIMING,
+				   ADV7280M_VPP_ADV_TIMING_INTERLACED);
+		adv7280m_vpp_write(state, ADV7280M_VPP_REG_I2P_CTRL, 0x00);
 		if (state->chip_info->flags & ADV7280M_FLAG_MIPI_CSI2) {
-			adv7280m_csi_write(state, 0x01, 0x18);
-			adv7280m_csi_write(state, 0x02, 0x18);
-			adv7280m_csi_write(state, 0x03, 0x30);
-			adv7280m_csi_write(state, 0x04, 0x20);
-			adv7280m_csi_write(state, 0x05, 0x28);
-			adv7280m_csi_write(state, 0x06, 0x40);
-			adv7280m_csi_write(state, 0x07, 0x58);
-			adv7280m_csi_write(state, 0x08, 0x30);
-			adv7280m_csi_write(state, 0x1D, 0x00);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_01, 0x18);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_02, 0x18);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_03, 0x30);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_04, 0x20);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_05, 0x28);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_06, 0x40);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_07, 0x58);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_TIMING_08, 0x30);
+			adv7280m_csi_write(state, ADV7280M_CSI_REG_MIPI_PLL_EN, 0x00);
 		}
 	}
 
@@ -678,15 +772,13 @@ static int adv7280m_mbus_fmt(struct v4l2_subdev *sd,
 {
 	struct adv7280m_state *state = to_state(sd);
 
-	fmt->code = MEDIA_BUS_FMT_UYVY8_2X8;
+	fmt->code = state->mbus_code;
 	fmt->colorspace = V4L2_COLORSPACE_SMPTE170M;
 	fmt->width = 720;
 	fmt->height = state->curr_norm & V4L2_STD_525_60 ? 480 : 576;
 
-	if (state->field == V4L2_FIELD_ALTERNATE) {
+	if (state->field == V4L2_FIELD_ALTERNATE)
 		fmt->height /= 2;
-	} else {
-	}
 
 	return adv7280m_set_field_mode(state);
 }
@@ -714,6 +806,18 @@ static int adv7280m_set_pad_format(struct v4l2_subdev *sd,
 	struct adv7280m_state *state = to_state(sd);
 	struct v4l2_mbus_framefmt *framefmt;
 	int ret;
+
+	{
+		unsigned int i;
+
+		state->mbus_code = adv7280m_mbus_codes[0];
+		for (i = 0; i < ARRAY_SIZE(adv7280m_mbus_codes); i++) {
+			if (format->format.code == adv7280m_mbus_codes[i]) {
+				state->mbus_code = adv7280m_mbus_codes[i];
+				break;
+			}
+		}
+	}
 
 	switch (format->format.field) {
 	case V4L2_FIELD_NONE:
@@ -797,6 +901,15 @@ static int adv7280m_s_stream(struct v4l2_subdev *sd, int enable)
 	ret = mutex_lock_interruptible(&state->mutex);
 	if (ret)
 		return ret;
+
+	if (!state->powered) {
+		adv7280m_write(state, ADV7280M_REG_PWR_MAN,
+			       ADV7280M_PWR_MAN_ON);
+		state->powered = true;
+	}
+	adv7280m_set_field_mode(state);
+	usleep_range(10000, 15000);
+
 	state->streaming = enable;
 	ret = adv7280m_csi_write(state, 0x00, 0x00);
 	mutex_unlock(&state->mutex);
@@ -827,10 +940,69 @@ static const struct v4l2_subdev_video_ops adv7280m_video_ops = {
 	.s_stream = adv7280m_s_stream,
 };
 
+static int adv7280m_log_status(struct v4l2_subdev *sd)
+{
+	struct adv7280m_state *state = to_state(sd);
+	int status1, status3;
+
+	mutex_lock(&state->mutex);
+	status1 = adv7280m_read(state, ADV7280M_REG_STATUS1);
+	status3 = adv7280m_read(state, ADV7280M_REG_STATUS3);
+	mutex_unlock(&state->mutex);
+
+	v4l2_info(sd, "Input: 0x%02x, Field: %s, Streaming: %s\n",
+		  state->input,
+		  state->field == V4L2_FIELD_NONE ? "progressive (I2P)" : "interlaced",
+		  state->streaming ? "yes" : "no");
+	if (status1 >= 0 && status3 >= 0)
+		v4l2_info(sd, "STATUS1: 0x%02x (lock=%d, std=0x%x), STATUS3: 0x%02x\n",
+			  status1, !!(status1 & ADV7280M_STATUS1_IN_LOCK),
+			  (status1 & ADV7280M_STATUS1_AUTOD_MASK) >> 4, status3);
+
+	return 0;
+}
+
+#ifdef CONFIG_VIDEO_ADV_DEBUG
+static int adv7280m_g_register(struct v4l2_subdev *sd,
+			       struct v4l2_dbg_register *reg)
+{
+	struct adv7280m_state *state = to_state(sd);
+	int ret;
+
+	mutex_lock(&state->mutex);
+	ret = adv7280m_read(state, reg->reg);
+	mutex_unlock(&state->mutex);
+	if (ret < 0)
+		return ret;
+
+	reg->val = ret;
+	reg->size = 1;
+	return 0;
+}
+
+static int adv7280m_s_register(struct v4l2_subdev *sd,
+			       const struct v4l2_dbg_register *reg)
+{
+	struct adv7280m_state *state = to_state(sd);
+	int ret;
+
+	mutex_lock(&state->mutex);
+	ret = adv7280m_write(state, reg->reg, reg->val);
+	mutex_unlock(&state->mutex);
+
+	return ret;
+}
+#endif
+
 static const struct v4l2_subdev_core_ops adv7280m_core_ops = {
+	.log_status = adv7280m_log_status,
 	.s_power = adv7280m_s_power,
 	.subscribe_event = adv7280m_subscribe_event,
 	.unsubscribe_event = v4l2_event_subdev_unsubscribe,
+#ifdef CONFIG_VIDEO_ADV_DEBUG
+	.g_register = adv7280m_g_register,
+	.s_register = adv7280m_s_register,
+#endif
 };
 
 static const struct v4l2_subdev_pad_ops adv7280m_pad_ops = {
@@ -901,17 +1073,13 @@ static int adv7182_init(struct adv7280m_state *state)
 		adv7280m_write(state, ADV7280M_REG_OUTPUT_CONTROL, 0x4e);
 		adv7280m_write(state, ADV7280M_REG_EXTENDED_OUTPUT_CONTROL, 0x57);
 		adv7280m_write(state, ADV7280M_REG_CTRL_2, 0xc0);
-		/* Are we really need do this on init state? */
-		adv7280m_csi_write(state, 0xDE, 0x02);
-		adv7280m_csi_write(state, 0xD2, 0xF7);
-		adv7280m_csi_write(state, 0xD8, 0x65);
-		adv7280m_csi_write(state, 0xE0, 0x09);
-		adv7280m_csi_write(state, 0x2C, 0x00);
-#if 0 /* disabled after checking */
-		/* Force freerun mode */
-		adv7280m_write(state, 0x0C, 0x37); /* FreeRun */
-		adv7280m_write(state, 0x14, 0x11); /* Colour Bars */
-#endif
+		/* ADI UG-637 required MIPI CSI-2 D-PHY power-up sequence */
+		adv7280m_csi_write(state, ADV7280M_CSI_REG_DPHY_PWR,
+				   ADV7280M_CSI_DPHY_PWR_UP);
+		adv7280m_csi_write(state, ADV7280M_CSI_REG_ADI_CTRL1, 0xf7);
+		adv7280m_csi_write(state, ADV7280M_CSI_REG_ADI_CTRL2, 0x65);
+		adv7280m_csi_write(state, ADV7280M_CSI_REG_ADI_CTRL3, 0x09);
+		adv7280m_csi_write(state, ADV7280M_CSI_REG_ADI_CTRL4, 0x00);
 	}
 
 	return 0;
@@ -960,13 +1128,6 @@ static enum adv7182_input_type adv7182_get_input_type(unsigned int input)
 }
 
 /* ADI recommended writes to registers 0x52, 0x53, 0x54 */
-static unsigned int adv7182_lbias_settings[][3] = {
-	[ADV7182_INPUT_TYPE_CVBS] = { 0xCB, 0x4E, 0x80 },
-	[ADV7182_INPUT_TYPE_DIFF_CVBS] = { 0xC0, 0x4E, 0x80 },
-	[ADV7182_INPUT_TYPE_SVIDEO] = { 0x0B, 0xCE, 0x80 },
-	[ADV7182_INPUT_TYPE_YPBPR] = { 0x0B, 0x4E, 0xC0 },
-};
-
 static unsigned int adv7280m_lbias_settings[][3] = {
 	[ADV7182_INPUT_TYPE_CVBS] = { 0xCD, 0x4E, 0x80 },
 	[ADV7182_INPUT_TYPE_DIFF_CVBS] = { 0xC0, 0x4E, 0x80 },
@@ -1002,12 +1163,9 @@ static int adv7182_select_input(struct adv7280m_state *state, unsigned int input
 		break;
 	}
 
-	if (state->chip_info->flags & ADV7280M_FLAG_V2)
-		lbias = adv7280m_lbias_settings[input_type];
-	else
-		lbias = adv7182_lbias_settings[input_type];
+	lbias = adv7280m_lbias_settings[input_type];
 
-	for (i = 0; i < ARRAY_SIZE(adv7182_lbias_settings[0]); i++)
+	for (i = 0; i < ARRAY_SIZE(adv7280m_lbias_settings[0]); i++)
 		adv7280m_write(state, ADV7280M_REG_CVBS_TRIM + i, lbias[i]);
 
 	if (input_type == ADV7182_INPUT_TYPE_DIFF_CVBS) {
@@ -1053,7 +1211,7 @@ static int init_device(struct adv7280m_state *state)
 {
 	int ret;
 
-	dev_err(&state->client->dev,"%s()\n", __func__);
+	dev_dbg(&state->client->dev, "%s()\n", __func__);
 
 	mutex_lock(&state->mutex);
 
@@ -1062,6 +1220,8 @@ static int init_device(struct adv7280m_state *state)
 
 	adv7280m_write(state, ADV7280M_REG_PWR_MAN, ADV7280M_PWR_MAN_RES);
 	usleep_range(5000, 10000);
+	adv7280m_write(state, ADV7280M_REG_PWR_MAN, ADV7280M_PWR_MAN_ON);
+	state->powered = true;
 
 	ret = state->chip_info->init(state);
 	if (ret)
@@ -1124,6 +1284,7 @@ static int adv7280m_probe(struct i2c_client *client)
 
 	state->client = client;
 	state->field = V4L2_FIELD_NONE;
+	state->mbus_code = adv7280m_mbus_codes[0];
 	state->chip_info = (struct adv7280m_chip_info *)id->driver_data;
 
 	state->pwdn_gpio = devm_gpiod_get_optional(&client->dev, "powerdown",
