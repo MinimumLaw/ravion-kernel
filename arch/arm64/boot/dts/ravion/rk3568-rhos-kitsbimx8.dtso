@@ -22,9 +22,6 @@
 /* MIPI CSI Camera select */
 #define RASPBERRY_CAMERA_V2
 
-/* define for both display connect to VP0 */
-#undef USE_ONLY_VP0
-
 / {
 	model = "RHOS CPU module with RK3568J CPU on KitSBiMX8 development board (overlay)";
 	compatible = "ravion,rk3568-rhos", "rockchip,rk3568";

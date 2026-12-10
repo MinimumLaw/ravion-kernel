@@ -28,7 +28,7 @@
 		#size-cells = <2>;
 		ranges;
 
-		optee@ { /* Protect optee memory range from kernel */
+		optee@8400000 { /* Protect optee memory range from kernel */
 			reg = <0x0 0x08400000 0x0 0x04000000>;
 			no-map;
 		};
@@ -511,7 +511,7 @@
 		reg = <0x1>;
 
 		reset-gpios = <&gpio3 RK_PB0 GPIO_ACTIVE_LOW>;
-		reset-aasert-us = <20000>;
+		reset-assert-us = <20000>;
 		reset-deassert-us= <100000>;
 	};
 };
@@ -541,9 +541,8 @@
 &vop { status = "okay"; };
 &vop_mmu { status = "okay"; };
 
-#ifndef USE_ONLY_VP0
 /* VP0 support up to 4096x2304@60 with HDR10 (TRM-Part2, chapter 13.1)
- * We want hold them for (external) HDMI display
+ * Dedicated to external HDMI display
  **********************************************************************/
 &vp0 {
 	vp_out_hdmi: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
@@ -553,7 +552,7 @@
 };
 
 /* VP1/2 support up to 1920x1080@60 with 24bit (TRM-Part2, chapter 13.1)
- * We use them for (internal) display
+ * Dedicated to internal MIPI-DSI1 -> LVDS display
  **********************************************************************/
 &vp1 {
 	vp_out_mipi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
@@ -561,27 +560,6 @@
 		remote-endpoint = <&mipi1_in_vp>;
 	};
 };
-
-#else /* defined USE_ONLY_VP0 */
-/******************************************************************
- * Use VP0 for both HDMI and MIPI display
- *****************************************************************/
-
-/* VP0 support up to 4096x2304@60 with HDR10 (TRM-Part2, chapter 13.1)
- * We want hold them for (external) HDMI display
- **********************************************************************/
-&vp0 {
-	vp_out_hdmi: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
-		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
-		remote-endpoint = <&hdmi_in_vp>;
-	};
-
-	vp_out_mipi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
-		reg = <ROCKCHIP_VOP2_EP_MIPI1>;
-		remote-endpoint = <&mipi1_in_vp>;
-	};
-};
-#endif /* USE_ONLY_VP0 */
 
 &hdmi_in {
 	hdmi_in_vp: endpoint {
