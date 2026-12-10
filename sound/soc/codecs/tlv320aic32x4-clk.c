@@ -155,71 +155,65 @@ static unsigned long clk_aic32x4_pll_calc_rate(struct clk_aic32x4_pll_muldiv *se
 static int clk_aic32x4_pll_calc_muldiv(struct clk_aic32x4_pll_muldiv *settings,
 				       unsigned long rate, unsigned long parent_rate)
 {
-	u64 multiplier;
-	u32 best_rem = U32_MAX;
-	u8 best_p = 0, p;
+	struct clk_aic32x4_pll_muldiv best = { };
+	unsigned long best_err = ULONG_MAX;
+	u8 p;
 
 	/*
 	 *        Fin * R * J.D
-	 * Fpll = ------------- ; J up to 63 (55 if D != 0), D up to 9999, R up to 4
+	 * Fpll = ------------- ; J up to 63 (4..55 if D != 0), D up to 9999, R up to 4
 	 *              P
 	 *
 	 * Per TI SLAA463B Section 2.6.2 (Table 2-36):
 	 * - 512 kHz <= Fin / P <= 20 MHz when D == 0 (integer mode)
 	 * - 10 MHz  <= Fin / P <= 20 MHz when D != 0 (fractional mode)
-	 * Search P in [1..8] to find an exact integer solution (D == 0) or
-	 * the lowest fractional remainder within datasheet limits.
 	 */
 	for (p = 1; p <= 8; p++) {
 		unsigned long pll_in = parent_rate / p;
+		struct clk_aic32x4_pll_muldiv cand;
+		unsigned long actual, err;
 		u64 mult;
-		u32 rem, r;
+		u32 r;
 
 		if (pll_in > AIC32X4_MAX_PLL_CLKIN || pll_in < 512000)
 			continue;
 
 		mult = (u64)rate * p * 10000;
-		rem = do_div(mult, parent_rate);
-
-		/* Fractional mode requires Fin / P >= 10 MHz */
-		if (rem != 0 && pll_in < 10000000)
-			continue;
+		do_div(mult, parent_rate);
 
 		r = ((u32)mult / 640000) + 1;
 		if (r > 4)
 			continue;
 		do_div(mult, r);
 
-		if (mult < 10000)
-			continue;
-		if (rem != 0 && (mult < 40000 || mult > 559999))
-			continue;
+		cand.p = p;
+		cand.r = r;
+		cand.j = (u32)mult / 10000;
+		cand.d = (u32)mult % 10000;
 
-		if (rem < best_rem) {
-			best_rem = rem;
-			best_p = p;
-			if (rem == 0)
+		if (cand.d == 0) {
+			if (cand.j < 1 || cand.j > 63)
+				continue;
+		} else {
+			if (pll_in < 10000000 || cand.j < 4 || cand.j > 55)
+				continue;
+		}
+
+		actual = clk_aic32x4_pll_calc_rate(&cand, parent_rate);
+		err = actual > rate ? actual - rate : rate - actual;
+
+		if (err < best_err) {
+			best_err = err;
+			best = cand;
+			if (err == 0 && cand.d == 0)
 				break;
 		}
 	}
 
-	if (!best_p)
+	if (!best.p)
 		return -1;
 
-	settings->p = best_p;
-	multiplier = (u64)rate * settings->p * 10000;
-	do_div(multiplier, parent_rate);
-
-	settings->r = ((u32)multiplier / 640000) + 1;
-	if (settings->r > 4)
-		return -1;
-	do_div(multiplier, settings->r);
-
-	if (multiplier < 10000)
-		return -1;
-
-	settings->j = (u32)multiplier / 10000;
-	settings->d = (u32)multiplier % 10000;
+	*settings = best;
 
 	return 0;
 }
