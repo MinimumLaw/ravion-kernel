@@ -16,6 +16,8 @@
 #include <linux/math64.h>
 #include <linux/regmap.h>
 #include <linux/clk.h>
+#include <linux/gcd.h>
+#include <linux/units.h>
 #include "clk.h"
 
 #define PLL_MODE_MASK		0x3
@@ -62,12 +64,99 @@ static const struct rockchip_pll_rate_table *rockchip_get_pll_settings(
 	return NULL;
 }
 
+#define MIN_FOUTVCO_FREQ	(800 * 1000000UL)
+#define MAX_FOUTVCO_FREQ	(2000 * 1000000UL)
+
+static int rockchip_pll_clk_calc_auto(unsigned long fin_hz,
+				      unsigned long fout_hz,
+				      struct rockchip_pll_rate_table *rate)
+{
+	u32 best_vco = 0, best_p1 = 1, best_p2 = 1, best_ref = 64, best_fb = 0;
+	u32 p1, p2;
+	u64 fin_64, frac_64;
+	u32 f_frac;
+
+	if (!fin_hz || !fout_hz || fout_hz == fin_hz)
+		return -EINVAL;
+
+	if (fout_hz < MIN_FOUTVCO_FREQ) {
+		for (p1 = 1; p1 <= 7; p1++) {
+			for (p2 = 1; p2 <= p1; p2++) {
+				unsigned long freq = fout_hz * p1 * p2;
+				unsigned long g;
+				u32 ref, fb;
+
+				if (freq < MIN_FOUTVCO_FREQ || freq > MAX_FOUTVCO_FREQ)
+					continue;
+
+				g = gcd(fin_hz / 1000000UL, freq / 1000000UL);
+				ref = (fin_hz / 1000000UL) / g;
+				fb = (freq / 1000000UL) / g;
+
+				if (freq % 1000000UL == 0 && ref <= 4 && ref < best_ref) {
+					best_ref = ref;
+					best_fb = fb;
+					best_p1 = p1;
+					best_p2 = p2;
+					best_vco = freq;
+				} else if (!best_vco && ref <= 4) {
+					best_ref = ref;
+					best_fb = fb;
+					best_p1 = p1;
+					best_p2 = p2;
+					best_vco = freq;
+				}
+			}
+		}
+		if (!best_vco)
+			return -EINVAL;
+	} else {
+		unsigned long g;
+
+		if (fout_hz > MAX_FOUTVCO_FREQ)
+			return -EINVAL;
+		best_vco = fout_hz;
+		g = gcd(fin_hz / 1000000UL, best_vco / 1000000UL);
+		best_ref = (fin_hz / 1000000UL) / g;
+		best_fb = (best_vco / 1000000UL) / g;
+	}
+
+	rate->rate = fout_hz;
+	rate->postdiv1 = best_p1;
+	rate->postdiv2 = best_p2;
+	rate->refdiv = best_ref;
+	rate->fbdiv = best_fb;
+	rate->dsmpd = 1;
+	rate->frac = 0;
+
+	if (fin_hz % 1000000UL != 0 || best_vco % 1000000UL != 0) {
+		f_frac = best_vco % 1000000UL;
+		fin_64 = fin_hz;
+		do_div(fin_64, (u64)rate->refdiv);
+		frac_64 = (u64)f_frac << 24;
+		do_div(frac_64, fin_64);
+		rate->frac = (u32)frac_64;
+		if (rate->frac > 0)
+			rate->dsmpd = 0;
+	}
+
+	return 0;
+}
+
 static int rockchip_pll_determine_rate(struct clk_hw *hw,
 				       struct clk_rate_request *req)
 {
 	struct rockchip_clk_pll *pll = to_rockchip_clk_pll(hw);
 	const struct rockchip_pll_rate_table *rate_table = pll->rate_table;
+	struct rockchip_pll_rate_table auto_rate;
 	int i;
+
+	if (rockchip_get_pll_settings(pll, req->rate))
+		return 0;
+
+	if (pll->type == pll_rk3328 &&
+	    !rockchip_pll_clk_calc_auto(req->best_parent_rate, req->rate, &auto_rate))
+		return 0;
 
 	/* Assuming rate_table is in descending order */
 	for (i = 0; i < pll->rate_count; i++) {
@@ -262,9 +351,15 @@ static int rockchip_rk3036_pll_set_rate(struct clk_hw *hw, unsigned long drate,
 	pr_debug("%s: changing %s to %lu with a parent rate of %lu\n",
 		 __func__, __clk_get_name(hw->clk), drate, prate);
 
-	/* Get required rate settings from table */
+	/* Get required rate settings from table, fallback to auto-calculation */
 	rate = rockchip_get_pll_settings(pll, drate);
 	if (!rate) {
+		struct rockchip_pll_rate_table auto_rate;
+
+		if (pll->type == pll_rk3328 &&
+		    !rockchip_pll_clk_calc_auto(prate, drate, &auto_rate))
+			return rockchip_rk3036_pll_set_params(pll, &auto_rate);
+
 		pr_err("%s: Invalid rate : %lu for pll clk %s\n", __func__,
 			drate, __clk_get_name(hw->clk));
 		return -EINVAL;
