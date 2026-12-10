@@ -293,9 +293,9 @@ static const struct snd_kcontrol_new aic32x4_snd_controls[] = {
 			 AIC32X4_RMICPGAVOL, 0, 0x5f, 0, tlv_step_0_5),
 
 	SOC_DOUBLE_R("IN1 to HP volume", AIC32X4_IN1HPVOLL,
-			AIC32X4_IN1HPVOLR, 0, 0x72, 1),
+		     AIC32X4_IN1HPVOLR, 0, 0x72, 1),
 	SOC_DOUBLE_R("MIXAMP volume", AIC32X4_MIXAMPVOLL,
-			AIC32X4_MIXAMPVOLR, 0, 0x28, 1),
+		     AIC32X4_MIXAMPVOLR, 0, 0x28, 1),
 
 	SOC_SINGLE("Auto-mute Switch", AIC32X4_DACMUTE, 4, 7, 0),
 
@@ -492,44 +492,40 @@ static const struct snd_soc_dapm_widget aic32x4_dapm_widgets[] = {
 };
 
 static const struct snd_soc_dapm_route aic32x4_dapm_routes[] = {
+	/* Analog Bypass (MAL/MAR) */
+	{"MAL Power", NULL, "IN1_L"},
+	{"MAR Power", NULL, "IN1_R"},
+
 	/* Left Output */
 	{"HPL Output Mixer", "L_DAC Switch", "Left DAC"},
 	{"HPL Output Mixer", "IN1_L Switch", "IN1_L"},
-	{"HPL Output Mixer", "MAL Switch", "IN1_L" },
-	{"HPL Output Mixer", "MAR Switch", "IN1_R" },
+	{"HPL Output Mixer", "MAL Switch", "MAL Power"},
+	{"HPL Output Mixer", "MAR Switch", "MAR Power"},
 
-	{"MAL Power", NULL, "HPL Output Mixer"},
 	{"HPL Power", NULL, "HPL Output Mixer"},
 	{"HPL", NULL, "HPL Power"},
-	{"HPL", NULL, "MAL Power"},
 
 	{"LOL Output Mixer", "R_DAC Switch", "Right DAC"},
 	{"LOL Output Mixer", "L_DAC Switch", "Left DAC"},
-	{"LOL Output Mixer", "MAL Switch", "IN1_L"},
+	{"LOL Output Mixer", "MAL Switch", "MAL Power"},
 
-	{"MAL Power", NULL, "LOL Output Mixer"},
 	{"LOL Power", NULL, "LOL Output Mixer"},
 	{"LOL", NULL, "LOL Power"},
-	{"LOL", NULL, "MAL Power"},
 
 	/* Right Output */
 	{"HPR Output Mixer", "L_DAC Switch", "Left DAC"},
 	{"HPR Output Mixer", "R_DAC Switch", "Right DAC"},
 	{"HPR Output Mixer", "IN1_R Switch", "IN1_R"},
-	{"HPR Output Mixer", "MAR Switch",   "IN1_R"},
+	{"HPR Output Mixer", "MAR Switch", "MAR Power"},
 
-	{"MAR Power", NULL, "HPR Output Mixer"},
 	{"HPR Power", NULL, "HPR Output Mixer"},
 	{"HPR", NULL, "HPR Power"},
-	{"HPR", NULL, "MAR Power"},
 
 	{"LOR Output Mixer", "R_DAC Switch", "Right DAC"},
-	{"LOR Output Mixer", "MAR Switch",   "IN1_R"},
+	{"LOR Output Mixer", "MAR Switch", "MAR Power"},
 
 	{"LOR Power", NULL, "LOR Output Mixer"},
-	{"MAR Power", NULL, "LOR Output Mixer"},
 	{"LOR", NULL, "LOR Power"},
-	{"LOR", NULL, "MAR Power"},
 
 	/* Right Input */
 	{"Right ADC", NULL, "IN1_R to Right Mixer Positive Resistor"},
@@ -817,16 +813,9 @@ static int aic32x4_setup_clocks(struct snd_soc_component *component,
 					(min_mdac * dosr * sample_rate);
 			for (mdac = min_mdac; mdac <= 128; ++mdac) {
 				for (ndac = max_ndac; ndac > 0; --ndac) {
-					dac_clock_rate = ndac * mdac * dosr *
-							sample_rate;
-					if (dac_clock_rate == adc_clock_rate) {
-						/* FixMe: dosr and aosr not multiples bit_depth
-						   break sound in real world, fix this. */
-						if (dosr%bit_depth ||
-						    aosr%bit_depth ||
-						    clk_round_rate(clocks[0].clk, dac_clock_rate) == 0)
-							continue;
-					}
+					dac_clock_rate = ndac * mdac * dosr * sample_rate;
+					if (dac_clock_rate != adc_clock_rate)
+						continue;
 
 					if (clk_round_rate(clocks[0].clk, dac_clock_rate) == 0)
 						continue;

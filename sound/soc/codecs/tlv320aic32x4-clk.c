@@ -87,7 +87,8 @@ static int clk_aic32x4_pll_get_muldiv(struct clk_aic32x4 *pll,
 		return ret;
 	settings->r = val & AIC32X4_PLL_R_MASK;
 	settings->p = (val & AIC32X4_PLL_P_MASK) >> AIC32X4_PLL_P_SHIFT;
-	if (settings->p == 0) settings->p = 8;
+	if (settings->p == 0)
+		settings->p = 8;
 
 	ret = regmap_read(pll->regmap, AIC32X4_PLLJ, &val);
 	if (ret < 0)
@@ -155,56 +156,68 @@ static int clk_aic32x4_pll_calc_muldiv(struct clk_aic32x4_pll_muldiv *settings,
 				       unsigned long rate, unsigned long parent_rate)
 {
 	u64 multiplier;
-	u32 reminder, min_reminder;
-	int i;
-
-
-	/*        Fin * R * J.D
-	 * Fpll = -------------; J up to 63, D up to 9999, R up to 4
-	 *              P
-	 * Find optimal P (up to 8) by find minimal (Fpll*p)%Fin < 256
-	 *
-	 * We scale this figure by 10000 so that we can get the decimal part
-	 * of the multiplier.	This is because we can't do floating point
-	 * math in the kernel.
-	 */
-	settings->p = parent_rate / AIC32X4_MAX_PLL_CLKIN + 1;
-	if (settings->p > 8)
-		return -1;
-
-	multiplier = (u64) rate * settings->p * 10000;
-	min_reminder = do_div(multiplier, parent_rate);
-	for(i=settings->p; settings->p < 9; settings->p++) {
-		multiplier = (u64) rate * settings->p * 10000;
-		reminder = do_div(multiplier, parent_rate);
-		if (reminder < min_reminder ||
-		    reminder < 2560000) {
-		    min_reminder = reminder;
-		    i = settings->p;
-		};
-	};
-	settings->p = i;
-
-	/* Recalc multipler for optimal P value */
-	multiplier = (u64) rate * settings->p * 10000;
-	do_div(multiplier, parent_rate);
+	u32 best_rem = U32_MAX;
+	u8 best_p = 0, p;
 
 	/*
-	 * J can't be over 64, so R can scale this.
-	 * R can't be greater than 4.
+	 *        Fin * R * J.D
+	 * Fpll = ------------- ; J up to 63 (55 if D != 0), D up to 9999, R up to 4
+	 *              P
+	 *
+	 * Per TI SLAA463B Section 2.6.2 (Table 2-36):
+	 * - 512 kHz <= Fin / P <= 20 MHz when D == 0 (integer mode)
+	 * - 10 MHz  <= Fin / P <= 20 MHz when D != 0 (fractional mode)
+	 * Search P in [1..8] to find an exact integer solution (D == 0) or
+	 * the lowest fractional remainder within datasheet limits.
 	 */
+	for (p = 1; p <= 8; p++) {
+		unsigned long pll_in = parent_rate / p;
+		u64 mult;
+		u32 rem, r;
+
+		if (pll_in > AIC32X4_MAX_PLL_CLKIN || pll_in < 512000)
+			continue;
+
+		mult = (u64)rate * p * 10000;
+		rem = do_div(mult, parent_rate);
+
+		/* Fractional mode requires Fin / P >= 10 MHz */
+		if (rem != 0 && pll_in < 10000000)
+			continue;
+
+		r = ((u32)mult / 640000) + 1;
+		if (r > 4)
+			continue;
+		do_div(mult, r);
+
+		if (mult < 10000)
+			continue;
+		if (rem != 0 && (mult < 40000 || mult > 559999))
+			continue;
+
+		if (rem < best_rem) {
+			best_rem = rem;
+			best_p = p;
+			if (rem == 0)
+				break;
+		}
+	}
+
+	if (!best_p)
+		return -1;
+
+	settings->p = best_p;
+	multiplier = (u64)rate * settings->p * 10000;
+	do_div(multiplier, parent_rate);
+
 	settings->r = ((u32)multiplier / 640000) + 1;
 	if (settings->r > 4)
 		return -1;
 	do_div(multiplier, settings->r);
 
-	/*
-	 * J can't be < 1.
-	 */
 	if (multiplier < 10000)
 		return -1;
 
-	/* Figure out the integer part, J, and the fractional part, D. */
 	settings->j = (u32)multiplier / 10000;
 	settings->d = (u32)multiplier % 10000;
 
