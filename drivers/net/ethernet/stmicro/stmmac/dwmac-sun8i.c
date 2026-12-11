@@ -924,6 +924,9 @@ static int sun8i_dwmac_set_syscon(struct device *dev,
 	int ret;
 	u32 reg = 0, val;
 
+	regmap_field_read(gmac->regmap_field, &reg);
+	reg &= ~0xffff;
+
 	if (gmac->variant->soc_has_internal_phy) {
 		if (of_property_read_bool(node, "allwinner,leds-active-low"))
 			reg |= H3_EPHY_LED_POL;

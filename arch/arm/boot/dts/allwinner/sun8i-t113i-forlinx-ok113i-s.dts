@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+// Copyright (C) 2026 Forlinx OK113i-S Carrier Board
+
+/dts-v1/;
+
+#include "sun8i-t113i-forlinx-fet113i-s.dtsi"
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+/ {
+model = "Forlinx OK113i-S (FET113i-S)";
+compatible = "forlinx,ok113i-s", "forlinx,fet113i-s", "allwinner,sun8i-t113s";
+
+aliases {
+serial0 = &uart0;
+serial1 = &uart1;
+serial3 = &uart3;
+serial4 = &uart4;
+ethernet0 = &emac;
+mmc0 = &mmc0;
+};
+
+chosen {
+stdout-path = "serial0:115200n8";
+};
+
+reg_wifi_en: regulator-wifi-en {
+compatible = "regulator-fixed";
+regulator-name = "wifi-en";
+regulator-min-microvolt = <3300000>;
+regulator-max-microvolt = <3300000>;
+gpio = <&pio 6 10 GPIO_ACTIVE_LOW>; /* PG10 */
+regulator-boot-on;
+regulator-always-on;
+};
+
+leds {
+compatible = "gpio-leds";
+
+led-heartbeat {
+label = "heartbeat";
+gpios = <&pio 6 16 GPIO_ACTIVE_HIGH>; /* PG16 */
+linux,default-trigger = "heartbeat";
+};
+};
+
+gpio-keys {
+compatible = "gpio-keys";
+
+key-user {
+label = "User Key";
+linux,code = <KEY_PROG1>;
+gpios = <&pio 6 12 GPIO_ACTIVE_LOW>; /* PG12 */
+};
+};
+};
+
+/* Debug UART0 */
+&uart0 {
+pinctrl-0 = <&uart0_pg17_pins>;
+pinctrl-names = "default";
+status = "okay";
+};
+
+/* Expansion UART1, UART3, UART4 */
+&uart1 {
+pinctrl-0 = <&uart1_pg6_pins>;
+pinctrl-names = "default";
+status = "okay";
+};
+
+&uart3 {
+pinctrl-0 = <&uart3_pg8_pins>;
+pinctrl-names = "default";
+status = "okay";
+};
+
+&uart4 {
+pinctrl-0 = <&uart4_pe4_pins>;
+pinctrl-names = "default";
+status = "okay";
+};
+
+/* CAN0 & CAN1 */
+&can0 {
+pinctrl-0 = <&can0_pins>;
+pinctrl-names = "default";
+status = "okay";
+};
+
+&can1 {
+pinctrl-0 = <&can1_pins>;
+pinctrl-names = "default";
+status = "okay";
+};
+
+/* I2C2 (EEPROM 0x50) & I2C3 */
+&i2c2 {
+pinctrl-0 = <&i2c2_pc0_pins>;
+pinctrl-names = "default";
+clock-frequency = <100000>;
+status = "okay";
+
+eeprom@50 {
+compatible = "atmel,24c02";
+reg = <0x50>;
+pagesize = <8>;
+};
+};
+
+&i2c3 {
+pinctrl-0 = <&i2c3_pe16_pins>;
+pinctrl-names = "default";
+clock-frequency = <100000>;
+status = "okay";
+};
+
+/* SPI1 (PB9..PB12 - Si4460 transceiver interface) */
+&spi1 {
+pinctrl-0 = <&spi1_pb_pins>;
+pinctrl-names = "default";
+status = "okay";
+
+spidev@0 {
+compatible = "rohm,dh2228fv";
+reg = <0>;
+spi-max-frequency = <10000000>;
+};
+};
+
+/* GPADC (Potentiometer on carrier board) */
+&gpadc {
+#address-cells = <1>;
+#size-cells = <0>;
+status = "okay";
+
+channel@0 {
+reg = <0>;
+};
+};
+
+/* Gigabit Ethernet (Motorcomm YT8521SH) */
+&emac {
+pinctrl-0 = <&rgmii_pe_pins>;
+pinctrl-names = "default";
+phy-mode = "rgmii-rxid";
+phy-handle = <&ext_rgmii_phy>;
+phy-supply = <&reg_3v3>;
+allwinner,tx-delay-ps = <700>;
+allwinner,rx-delay-ps = <1000>;
+status = "okay";
+};
+
+&rgmii_pe_pins {
+drive-strength = <30>;
+};
+
+&mdio {
+ext_rgmii_phy: ethernet-phy@0 {
+compatible = "ethernet-phy-ieee802.3-c22";
+reg = <0>;
+reset-gpios = <&pio 6 13 GPIO_ACTIVE_LOW>; /* PG13 */
+reset-assert-us = <15000>;
+reset-deassert-us = <50000>;
+motorcomm,auto-sleep-disabled;
+motorcomm,keep-pll-enabled;
+motorcomm,rx-clk-drv-microamp = <6140>;
+motorcomm,rx-data-drv-microamp = <6140>;
+eee-broken-100tx;
+eee-broken-1000t;
+};
+};
+
+/* microSD Card */
+&mmc0 {
+pinctrl-0 = <&mmc0_pins>;
+pinctrl-names = "default";
+vmmc-supply = <&reg_3v3>;
+cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>; /* PF6 */
+bus-width = <4>;
+status = "okay";
+};
+
+/* USB Host (EHCI1/OHCI1 + USB Hub) */
+&usbphy {
+usb1_vbus-supply = <&reg_vcc5v>;
+status = "okay";
+};
+
+&ehci1 {
+status = "okay";
+};
+
+&ohci1 {
+status = "okay";
+};
+
+&pio {
+	uart0_pg17_pins: uart0-pg17-pins {
+		pins = "PG17", "PG18";
+		function = "uart0";
+		bias-pull-up;
+	};
+
+uart3_pg8_pins: uart3-pg8-pins {
+pins = "PG8", "PG9";
+function = "uart3";
+};
+
+uart4_pe4_pins: uart4-pe4-pins {
+pins = "PE4", "PE5";
+function = "uart4";
+};
+
+i2c2_pc0_pins: i2c2-pc0-pins {
+pins = "PC0", "PC1";
+function = "i2c2";
+};
+
+i2c3_pe16_pins: i2c3-pe16-pins {
+pins = "PE16", "PE17";
+function = "i2c3";
+bias-pull-up;
+};
+
+spi1_pb_pins: spi1-pb-pins {
+pins = "PB9", "PB10", "PB11", "PB12";
+function = "spi1";
+};
+};

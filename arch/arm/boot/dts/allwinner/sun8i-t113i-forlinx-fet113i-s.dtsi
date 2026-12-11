@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+// Copyright (C) 2026 Forlinx FET113i-S System-on-Module
+
+#include "sun8i-t113s.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+aliases {
+mmc2 = &mmc2;
+};
+
+memory@40000000 {
+device_type = "memory";
+reg = <0x40000000 0x20000000>; /* 512 MiB DDR3 */
+};
+
+reg_vcc5v: regulator-5v {
+compatible = "regulator-fixed";
+regulator-name = "vcc-5v";
+regulator-min-microvolt = <5000000>;
+regulator-max-microvolt = <5000000>;
+regulator-always-on;
+};
+
+reg_3v3: regulator-3v3 {
+compatible = "regulator-fixed";
+regulator-name = "vcc-3v3";
+regulator-min-microvolt = <3300000>;
+regulator-max-microvolt = <3300000>;
+vin-supply = <&reg_vcc5v>;
+regulator-always-on;
+};
+};
+
+&dcxo {
+	clock-frequency = <24000000>;
+};
+
+&dcxo {
+	clock-frequency = <24000000>;
+};
+
+&pio {
+vcc-pb-supply = <&reg_3v3>;
+vcc-pc-supply = <&reg_3v3>;
+vcc-pd-supply = <&reg_3v3>;
+vcc-pe-supply = <&reg_3v3>;
+vcc-pf-supply = <&reg_3v3>;
+vcc-pg-supply = <&reg_3v3>;
+};
+
+/* On-module 8GB eMMC */
+&mmc2 {
+pinctrl-0 = <&mmc2_pins>;
+pinctrl-names = "default";
+vmmc-supply = <&reg_3v3>;
+vqmmc-supply = <&reg_3v3>;
+bus-width = <8>;
+mmc-ddr-1_8v;
+non-removable;
+cap-mmc-hw-reset;
+status = "okay";
+};
+
+&wdt {
+status = "okay";
+};
