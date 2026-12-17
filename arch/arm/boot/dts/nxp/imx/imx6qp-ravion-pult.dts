@@ -55,7 +55,7 @@
 
 		SA115 {
 			label = "SA115";
-			gpios = <&gpio5 31 GPIO_ACTIVE_LOW>;	/* soDimm 115 */
+			gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;	/* soDimm 115 */
 			linux,code = <KEY_F11>;
 			debounce-interval = <100>;
 			wakeup-source;
