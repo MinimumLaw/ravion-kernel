@@ -95,34 +95,33 @@
 			regulator-always-on;
 	};
 
-	/* from <imx6qp-ravion-mtu.dts> */
 	panel {
 		power-supply = <&reg_p3v3>;
 		backlight = <&lcd_backlight>;
-#if 1
-		compatible = "mitsubishi,aa050mh01-da1";
-#else
-/****** Alternative record (without panel-simple patches ******/
 		compatible = "panel-dpi";
-		width-mm = <109>;
-		height-mm = <65>;
+		width-mm = <95>;
+		height-mm = <53>;
 
 		panel-timing {
-			clock-frequency = <30400000>;
-			hactive = <800>;
-			vactive = <480>;
-			hfront-porch = <60>;
-			hsync-len = <40>;
-			hback-porch = <60>;
-			vfront-porch = <15>;
-			vsync-len = <15>;
-			vback-porch = <15>;
+			/* SHANGHAI TIANMA MICRO-ELECTRONICS          TM043NBH02
+			 * DCLK:9-15MHz, H:525-605, V:285-399,  HS:-, VS:-, DE:+
+			 * HS:2-41, HF:2-82, HB:2-41, VS:1-11, VF:1-227, VB:1-11
+			 * 480x272 pix
+			 */
+			clock-frequency = <9000000>;
+			hactive = <480>;
+			vactive = <272>;
+			hfront-porch = <2>;
+			hsync-len = <41>;
+			hback-porch = <2>;
+			vfront-porch = <2>;
+			vsync-len = <10>;
+			vback-porch = <2>;
 			hsync-active = <0>;
 			vsync-active = <0>;
 			de-active = <1>;
-			pixelclk-active = <1>;
+			pixelclk-active = <0>;
 		};
-#endif
 
 		port {
 			lcd_panel_in: endpoint {
@@ -278,7 +277,13 @@
 	gpio-leds {
 		compatible = "gpio-leds";
 
-		keys_backlight	{
+		dispalay_off	{
+			label = "display::on";
+			gpios = <&gpio2 4 GPIO_ACTIVE_HIGH>;		/* soDimm 119 */
+			default-state = "on";
+		};
+
+		key_backlight	{
 			label = "backlight::green";
 			gpios = <&gpio4 8 GPIO_ACTIVE_HIGH>;		/* soDimm 150 */
 			default-state = "off";
@@ -305,14 +310,9 @@
 	};
 };
 
-/* VGA */
-&tft_display_bus {
-      status = "okay";
-};
-
-&tft_bus_out {
-       remote-endpoint = <&lcd_panel_in>;
-};
+/* Parallel TFT RGB Interface 24 bit, RGB888 */
+&tft_display_bus { status = "okay"; };
+&tft_bus_out { remote-endpoint = <&lcd_panel_in>; };
 
 /*
  * Serial ports
