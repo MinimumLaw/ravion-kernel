@@ -310,9 +310,16 @@
 	};
 };
 
-/* Parallel TFT RGB Interface 24 bit, RGB888 */
-&tft_display_bus { status = "okay"; };
-&tft_bus_out { remote-endpoint = <&lcd_panel_in>; };
+/* Parallel TFT RGB Interface 24 bit, BGR888 */
+&tft_display_bus
+{
+	interface-pix-fmt = "bgr24";
+	status = "okay";
+};
+&tft_bus_out
+{
+	remote-endpoint = <&lcd_panel_in>;
+};
 
 /*
  * Serial ports

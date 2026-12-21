@@ -251,6 +251,8 @@ static int imx_pd_probe(struct platform_device *pdev)
 	if (!ret) {
 		if (!strcmp(fmt, "rgb24"))
 			bus_format = MEDIA_BUS_FMT_RGB888_1X24;
+		else if (!strcmp(fmt, "bgr24"))
+			bus_format = MEDIA_BUS_FMT_BGR888_1X24;
 		else if (!strcmp(fmt, "rgb565"))
 			bus_format = MEDIA_BUS_FMT_RGB565_1X16;
 		else if (!strcmp(fmt, "bgr666"))
