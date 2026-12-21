@@ -450,7 +450,7 @@ static int devm_w1_max1721x_add_device(struct w1_slave *sl)
 	struct max172xx_device_info *info;
 	unsigned int dev_name;
 
-	info = devm_kzalloc(&sl->dev, sizeof(*info), GFP_KERNEL);
+	info = devm_kzalloc_obj(&sl->dev, *info);
 	if (!info)
 		return -ENOMEM;
 
